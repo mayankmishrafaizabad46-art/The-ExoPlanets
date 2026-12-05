@@ -62,15 +62,21 @@ def _load_tables() -> tuple[dict, pd.DataFrame, pd.DataFrame]:
 
 
 def _get_url_lookup() -> Dict[int, tuple[str, str]]:
-    """Build lazy TIC -> (filename, STScI URL) lookup across curated catalog & Sector 6 manifest."""
+    """Build lazy TIC -> (filename, STScI URL) lookup across curated catalog, S6 results, & manifest."""
     if "url_map" not in _CACHE:
         url_map: Dict[int, tuple[str, str]] = {}
-        cat_path = PROCESSED_DIR / "curated_catalog.csv"
-        if cat_path.exists():
-            cdf = pd.read_csv(cat_path, usecols=["tic_id", "filename", "url"])
-            for _, r in cdf.iterrows():
-                if pd.notna(r["url"]):
-                    url_map[int(r["tic_id"])] = (str(r["filename"]), str(r["url"]))
+        for csv_path in (
+            PROCESSED_DIR / "curated_catalog.csv",
+            RESULTS_DIR / "sector6_science_results.csv",
+            RESULTS_DIR / "oof_predictions.csv",
+        ):
+            if csv_path.exists():
+                cdf = pd.read_csv(csv_path, usecols=["tic_id", "filename", "url"])
+                for _, r in cdf.iterrows():
+                    if pd.notna(r["url"]) and pd.notna(r["filename"]):
+                        tid = int(r["tic_id"])
+                        if tid not in url_map:
+                            url_map[tid] = (str(r["filename"]), str(r["url"]))
         s6_path = MANIFESTS_DIR / "tesscurl_sector_6_lc.sh"
         if s6_path.exists():
             sdf = parse_sector_manifest(s6_path)
@@ -362,14 +368,38 @@ async def api_inspect(request):
     row = sub.iloc[0]
     fits_path = str(row.get("fits_path", ""))
     clf = _get_clf()
-    if fits_path and Path(fits_path).exists() and clf is not None:
-        lc = load_tess_fits(fits_path)
+
+    # Use local FITS if present, or fetch on-demand from STScI/MAST (fast on cloud hosts)
+    resolved_fits: Optional[Path] = Path(fits_path) if fits_path and Path(fits_path).exists() else None
+    if resolved_fits is None:
+        resolved_fits = _download_or_get_fits(tic_id)
+
+    if resolved_fits is not None and resolved_fits.exists() and clf is not None:
+        lc = load_tess_fits(resolved_fits)
         if lc is not None:
             pred = predict_light_curve(lc, classifier=clf)
             return JSONResponse(_serialize_prediction(pred))
 
     pred_cls = str(row.get("predicted_label", row.get("predicted_class", "Other")))
     probs = {c: _clean_float(row.get(f"prob_{c}", 0.25)) for c in CLASSES}
+
+    # Always compute real SHAP explanations from the row's 48 stored features even if FITS is offline
+    shap_reasons = []
+    if clf is not None:
+        try:
+            avail_cols = [c for c in clf.feature_columns if c in sub.columns]
+            if len(avail_cols) == len(clf.feature_columns):
+                shap_reasons = [
+                    {
+                        "feature": r["feature"],
+                        "value": _clean_float(r["value"]),
+                        "shap_impact": _clean_float(r["shap_impact"]),
+                    }
+                    for r in clf.explain_row(sub.iloc[[0]][clf.feature_columns], pred_cls, top_k=6)
+                ]
+        except Exception:
+            shap_reasons = []
+
     p = max(0.4, _clean_float(row.get("period_days"), 3.0))
     dur_hr = max(0.5, _clean_float(row.get("duration_hr"), 2.5))
     win_hr = max(4.5, 3.2 * dur_hr)
@@ -422,7 +452,7 @@ async def api_inspect(request):
                 "teff": _clean_float(row.get("teff"), 5778.0),
                 "tmag": _clean_float(row.get("tmag"), 10.0),
             },
-            "shap_reasons": [],
+            "shap_reasons": shap_reasons,
             "plots": {
                 "model_hr": (t_grid * 24.0).tolist(),
                 "model_ppm": ((m_best - 1.0) * 1e6).tolist(),

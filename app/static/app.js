@@ -199,12 +199,13 @@ function renderInspection(data) {
       marker: { color: clsOrder.map((c) => CLASS_COLORS[c]) },
       text: clsOrder.map((c) => `${((probs[c] || 0) * 100).toFixed(1)}%`),
       textposition: "outside",
+      cliponaxis: false,
     }],
     {
       ...PLOTLY_LAYOUT_BASE,
       title: "AI Class Probabilities (%)",
-      xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, range: [0, 115] },
-      margin: { l: 64, r: 24, t: 34, b: 30 },
+      xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, range: [0, 122], tickmode: "linear", tick0: 0, dtick: 25, ticksuffix: "%" },
+      margin: { l: 64, r: 28, t: 36, b: 34 },
     },
     { responsive: true, displayModeBar: false }
   );
@@ -219,17 +220,25 @@ function renderInspection(data) {
       x: shap.map((s) => s.shap_impact),
       y: shap.map((s) => s.feature),
       marker: { color: shap.map((s) => (s.shap_impact >= 0 ? "#10b981" : "#f43f5e")) },
+      text: shap.map((s) => `${s.shap_impact >= 0 ? "+" : ""}${s.shap_impact.toFixed(2)}`),
+      textposition: "outside",
+      cliponaxis: false,
     }],
     {
       ...PLOTLY_LAYOUT_BASE,
-      title: shap.length ? `SHAP Drivers for '${cls}'` : "SHAP Unavailable Without Local FITS",
-      margin: { l: 155, r: 20, t: 34, b: 30 },
+      title: `SHAP Drivers for '${cls}'`,
+      margin: { l: 165, r: 42, t: 36, b: 34 },
     },
     { responsive: true, displayModeBar: false }
   );
 
   const pl = data.plots || {};
-  if (pl.oot_time) {
+  const hasFullFits = Boolean(pl.oot_time && pl.oot_time.length);
+  document.getElementById("plot-lc").parentElement.classList.toggle("hidden", !hasFullFits);
+  document.getElementById("plot-bls").parentElement.classList.toggle("hidden", !hasFullFits);
+  document.getElementById("plot-centroid").parentElement.classList.toggle("hidden", !hasFullFits);
+
+  if (hasFullFits) {
     Plotly.newPlot(
       "plot-lc",
       [
