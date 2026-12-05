@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TESS Exoplanet Transit AI Pipeline • Mission Control</title>
+  <title>The ExoPlanets • NASA TESS AI Transit Detection Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -74,22 +74,41 @@
   </section>
 
   <nav class="tab-bar">
-    <button class="tab-btn active" data-tab="inspector">Target Catalog &amp; Light Curve Inspector</button>
+    <button class="tab-btn active" data-tab="inspector">Target Catalog &amp; Live MAST Inspector</button>
     <button class="tab-btn" data-tab="upload">Upload TESS FITS</button>
     <button class="tab-btn" data-tab="simulator">Transit Injection Lab</button>
     <button class="tab-btn" data-tab="benchmark">Model Benchmarks &amp; Parameter Recovery</button>
+    <button class="tab-btn" data-tab="deploy">Public Cloud Hosting</button>
   </nav>
 
   <main class="container">
-    <!-- TAB 1: CATALOG + INSPECTOR -->
+    <!-- TAB 1: CATALOG + LIVE MAST FETCH + INSPECTOR -->
     <section id="tab-inspector" class="tab-panel active">
+      <div class="panel mast-bar">
+        <div class="mast-title">
+          <strong>LIVE NASA / STScI ARCHIVE QUERY</strong>
+          <span>Fetch &amp; analyze any TESS TIC ID directly from MAST</span>
+        </div>
+        <form id="mast-form" class="mast-form">
+          <input type="text" id="mast-tic-input" placeholder="Enter TESS TIC ID (e.g. 261136679)" required />
+          <button type="submit" class="btn-nasa">FETCH &amp; ANALYZE</button>
+        </form>
+        <div class="mast-presets">
+          <button type="button" class="preset-chip" data-tic="261136679">TIC 261136679 (Pi Mensae c)</button>
+          <button type="button" class="preset-chip" data-tic="76419763">TIC 76419763 (Transit)</button>
+          <button type="button" class="preset-chip" data-tic="38678931">TIC 38678931 (Sector 6 EB)</button>
+          <button type="button" class="preset-chip" data-tic="287225295">TIC 287225295 (Blend)</button>
+        </div>
+        <div id="mast-status" class="upload-status"></div>
+      </div>
+
       <div class="split-layout">
         <aside class="panel catalog-panel">
           <div class="panel-header">
             <h2>TESS Target Catalog</h2>
             <div class="segmented">
-              <button class="seg-btn active" data-dataset="curated">Curated (600)</button>
-              <button class="seg-btn" data-dataset="science">Blind S6 (100)</button>
+              <button class="seg-btn active" data-dataset="curated" id="btn-ds-curated">Curated</button>
+              <button class="seg-btn" data-dataset="science" id="btn-ds-science">Blind S6</button>
             </div>
           </div>
           <div class="filter-row">
@@ -120,7 +139,7 @@
 
         <div class="inspector-main">
           <div id="inspector-empty" class="panel empty-state">
-            Select any star from the catalog to inspect detrended photometry, BLS periodogram, limb-darkened fit, centroid shift, and SHAP drivers.
+            Select any star from the catalog or query any TESS TIC ID above to inspect detrended photometry, BLS periodogram, limb-darkened fit, centroid shift, and SHAP drivers.
           </div>
           <div id="inspector-content" class="hidden">
             <div class="panel verdict-banner">
@@ -171,7 +190,6 @@
         </form>
         <div id="upload-status" class="upload-status"></div>
       </div>
-      <div id="upload-results" class="hidden"></div>
     </section>
 
     <!-- TAB 3: SIMULATOR -->
@@ -246,13 +264,42 @@
             </thead>
             <tbody></tbody>
           </table>
-          <p class="note">On the 382-star BLS periodic-dip subset, the Ensemble achieves <strong>Transit PR-AUC = 0.829</strong> and <strong>ROC-AUC = 0.908</strong>.</p>
+          <p class="note" id="subset-note">Loading periodic-dip subset metrics...</p>
         </div>
         <div class="panel"><div id="plot-global-shap" class="plot-md"></div></div>
       </div>
       <div class="panel">
         <h3>Physical Parameter Recovery vs. ExoFOP-TESS Catalog</h3>
         <img src="/figures/parameter_recovery.png" alt="Parameter recovery plot" class="report-img" />
+      </div>
+    </section>
+
+    <!-- TAB 5: CLOUD HOSTING -->
+    <section id="tab-deploy" class="tab-panel">
+      <div class="panel deploy-grid">
+        <div>
+          <h2>Public Internet Hosting (1-Click Ready)</h2>
+          <p>
+            This repository ships with production container and PaaS blueprints
+            (<code>Dockerfile</code>, <code>render.yaml</code>, <code>railway.toml</code>, healthcheck <code>/healthz</code>,
+            gzip compression, and live STScI/MAST FITS fetching) so you can host it publicly from
+            <a href="https://github.com/mayankmishrafaizabad46-art/The-ExoPlanets" target="_blank">your GitHub repository</a> in under 2 minutes.
+          </p>
+          <div class="deploy-cards">
+            <div class="deploy-card">
+              <h3>Option A: Render.com (Blueprint Included)</h3>
+              <p>Connect <code>mayankmishrafaizabad46-art/The-ExoPlanets</code> on <strong>dashboard.render.com &rarr; New &rarr; Blueprint</strong>. <code>render.yaml</code> auto-provisions the Docker web service with <code>/healthz</code>.</p>
+            </div>
+            <div class="deploy-card">
+              <h3>Option B: Hugging Face Spaces (16 GB RAM Free)</h3>
+              <p>Create a <strong>Docker Space</strong> on Hugging Face and connect or push your repo. Port <code>7860</code> and <code>Dockerfile</code> are pre-configured out of the box.</p>
+            </div>
+            <div class="deploy-card">
+              <h3>Option C: Railway</h3>
+              <p>Click <strong>New Project &rarr; Deploy from GitHub repo</strong> on Railway; <code>railway.toml</code> builds the Dockerfile automatically.</p>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -78,17 +79,25 @@ def parse_sector_manifest(manifest_path: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def build_manifest_index(sectors: Iterable[int]) -> pd.DataFrame:
-    """Download and index STScI 2-minute FITS URLs across multiple TESS sectors."""
-    frames = []
-    for sec in sectors:
+def build_manifest_index(sectors: Iterable[int], max_workers: int = 20) -> pd.DataFrame:
+    """Download and index STScI 2-minute FITS URLs across multiple TESS sectors in parallel."""
+    sector_list = list(sectors)
+
+    def _fetch_sec(sec: int) -> pd.DataFrame:
         try:
             mpath = download_sector_manifest(sec)
-            df_sec = parse_sector_manifest(mpath)
+            return parse_sector_manifest(mpath)
+        except Exception:
+            return pd.DataFrame()
+
+    frames = []
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(_fetch_sec, s) for s in sector_list]
+        for fut in as_completed(futures):
+            df_sec = fut.result()
             if not df_sec.empty:
                 frames.append(df_sec)
-        except Exception:
-            continue
+
     if not frames:
         return pd.DataFrame(columns=["tic_id", "sector", "filename", "url"])
     return pd.concat(frames, ignore_index=True)

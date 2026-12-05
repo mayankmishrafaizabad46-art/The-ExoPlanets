@@ -362,6 +362,20 @@ function renderBenchmarks(ov) {
 }
 
 function setupUploadAndSimulator() {
+  document.getElementById("mast-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ticVal = document.getElementById("mast-tic-input").value.trim();
+    if (!ticVal) return;
+    await fetchAndInspectTic(ticVal);
+  });
+
+  document.querySelectorAll(".preset-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("mast-tic-input").value = btn.dataset.tic;
+      fetchAndInspectTic(btn.dataset.tic);
+    });
+  });
+
   document.getElementById("upload-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fileInput = document.getElementById("fits-file");
@@ -451,6 +465,25 @@ function setupUploadAndSimulator() {
   });
 }
 
+async function fetchAndInspectTic(ticVal) {
+  const st = document.getElementById("mast-status");
+  st.textContent = `FETCHING TIC ${ticVal} FROM NASA/STScI...`;
+  const resp = await fetch("/api/fetch-tic", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tic_id: ticVal }),
+  });
+  const data = await resp.json();
+  if (data.error) {
+    st.textContent = `ERROR: ${data.error}`;
+    return;
+  }
+  st.textContent = `LIVE RESULT -> ${data.predicted_class} (${(data.overall_confidence * 100).toFixed(1)}%)`;
+  document.getElementById("inspector-empty").classList.add("hidden");
+  document.getElementById("inspector-content").classList.remove("hidden");
+  renderInspection(data);
+}
+
 async function init() {
   startTransitCanvas();
   setupTabs();
@@ -467,6 +500,15 @@ async function init() {
   document.getElementById("kpi-prauc").textContent = ov.ensemble.transit_pr_auc.toFixed(3);
   document.getElementById("kpi-rocauc").textContent = ov.ensemble.transit_roc_auc.toFixed(3);
   document.getElementById("kpi-blind").textContent = ov.n_science;
+  document.getElementById("btn-ds-curated").textContent = `Curated (${ov.n_curated})`;
+  document.getElementById("btn-ds-science").textContent = `Blind S6 (${ov.n_science})`;
+
+  if (ov.subset_metrics && ov.subset_metrics.n_stars) {
+    document.getElementById("subset-note").innerHTML =
+      `On the <strong>${ov.subset_metrics.n_stars}-star</strong> BLS periodic-dip subset, the Ensemble achieves ` +
+      `<strong>Transit PR-AUC = ${ov.subset_metrics.transit_pr_auc.toFixed(3)}</strong> and ` +
+      `<strong>ROC-AUC = ${ov.subset_metrics.transit_roc_auc.toFixed(3)}</strong> (Macro-F1 = ${ov.subset_metrics.macro_f1.toFixed(3)}).`;
+  }
 
   renderCatalogTable();
   renderBenchmarks(ov);

@@ -216,11 +216,25 @@ def train_and_evaluate(
     oof_ens = 0.50 * oof_xgb + 0.25 * oof_hgb + 0.25 * oof_et
     oof_ens = oof_ens / np.clip(oof_ens.sum(axis=1, keepdims=True), 1e-12, None)
 
+    subset_metrics: Dict[str, Any] = {}
+    if "dip_detected" in df.columns:
+        dip_mask = df["dip_detected"].fillna(False).to_numpy(dtype=bool)
+        if dip_mask.sum() >= 20 and len(np.unique(y[dip_mask])) == len(CLASSES):
+            sub_m = _compute_metrics(y[dip_mask], oof_ens[dip_mask], "Ensemble_PeriodicDip")
+            subset_metrics = {
+                "n_stars": int(dip_mask.sum()),
+                "transit_pr_auc": sub_m["transit_pr_auc"],
+                "transit_roc_auc": sub_m["transit_roc_auc"],
+                "macro_f1": sub_m["macro_f1"],
+                "transit_fpr": sub_m["transit_fpr"],
+            }
+
     metrics = {
         "n_samples": int(len(df)),
         "n_unique_stars": int(len(np.unique(groups))),
         "n_splits": n_splits,
         "class_counts": df["label"].value_counts().to_dict(),
+        "periodic_dip_subset": subset_metrics,
         "models": {
             "XGBoost": _compute_metrics(y, oof_xgb, "XGBoost"),
             "HistGradientBoosting": _compute_metrics(y, oof_hgb, "HistGradientBoosting"),

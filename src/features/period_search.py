@@ -96,14 +96,18 @@ def run_period_search(
     t_span = float(time[-1] - time[0])
     max_p = min(max_period, max(min_period + 0.5, 0.85 * t_span))
 
-    durations = np.array([0.03, 0.05, 0.075, 0.10, 0.14, 0.18, 0.24, 0.30])
+    durations = (
+        np.array([0.04, 0.08, 0.14, 0.22])
+        if fast_discovery
+        else np.array([0.03, 0.06, 0.10, 0.15, 0.21, 0.28])
+    )
     durations = durations[durations < 0.45 * min_period]
     if len(durations) == 0:
         durations = np.array([0.04, 0.08, 0.12])
 
     bls = BoxLeastSquares(time, flux, dy=flux_err)
-    freq_factor = 1.1 if fast_discovery else 1.8
-    max_grid = 3200 if fast_discovery else 6500
+    freq_factor = 1.0 if fast_discovery else 1.5
+    max_grid = 2200 if fast_discovery else 4500
     pgrid = bls.autoperiod(durations, minimum_period=min_period, maximum_period=max_p, frequency_factor=freq_factor)
     if len(pgrid) > max_grid:
         idx = np.linspace(0, len(pgrid) - 1, max_grid, dtype=int)

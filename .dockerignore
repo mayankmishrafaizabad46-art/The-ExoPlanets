@@ -1,0 +1,9 @@
+.venv/
+.git/
+__pycache__/
+*.py[cod]
+data/raw/
+data/cache/
+*.fits
+*.fit
+.pytest_cache/

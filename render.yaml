@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: the-exoplanets-ai
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "10000"

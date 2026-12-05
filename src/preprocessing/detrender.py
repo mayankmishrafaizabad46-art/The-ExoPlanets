@@ -121,11 +121,13 @@ def preprocess_light_curve(
     lc: LightCurveData,
     expected_max_duration_days: float = 0.25,
     in_transit_mask: Optional[np.ndarray] = None,
+    edge_trim_days: float = 0.12,
 ) -> PreprocessedLightCurve:
     """Normalize, clip positive flares/isolated dropouts, and detrend safely.
 
     Enforces DETREND_MIN_WINDOW_RATIO (>= 3x expected transit duration) so planetary
-    dips are preserved without flattening.
+    dips are preserved without flattening. Trims short scattered-light ramps near
+    orbital segment edges when segments span > 2.5 days.
     """
     window_days = max(0.75, DETREND_MIN_WINDOW_RATIO * expected_max_duration_days)
 
@@ -141,8 +143,16 @@ def preprocess_light_curve(
         sap_med = pdc_med
     sap_norm = lc.sap_flux / sap_med
 
-    # Remove isolated single-point negative dropouts before detrending
+    # Remove isolated single-point negative dropouts and segment-edge scattered-light ramps
     keep_mask = _mask_single_point_dropouts(raw_norm)
+    if edge_trim_days > 0:
+        for seg in _split_segments(time, gap_days=0.4):
+            t_seg = time[seg]
+            if len(t_seg) > 100 and (t_seg[-1] - t_seg[0]) > 2.5:
+                edge_bad = (t_seg - t_seg[0] < edge_trim_days) | (t_seg[-1] - t_seg < edge_trim_days)
+                keep_mask[seg] &= ~edge_bad
+    if keep_mask.sum() < 200:
+        keep_mask = _mask_single_point_dropouts(raw_norm)
     if in_transit_mask is not None and len(in_transit_mask) == len(time):
         t_mask_cur = in_transit_mask[keep_mask]
     else:

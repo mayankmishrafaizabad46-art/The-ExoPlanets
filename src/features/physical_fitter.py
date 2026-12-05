@@ -207,6 +207,32 @@ def fit_physical_transit(
     k_init = float(np.clip(np.sqrt(max(t_dep, 1e-5)), 0.005, 0.65))
     dur_phys_init = float(np.clip(t_dur, 0.015, 0.45 * p_init))
     t0_phys_init = t0_init + t_off
+
+    # Skip expensive 6-D nonlinear quadrature optimization on pure noise (no dip candidate)
+    if psr.bls_sde < 4.0 and psr.white_snr < 4.0:
+        return PhysicalFitResult(
+            period_days=float(p_init),
+            period_err_days=float(0.01 * p_init),
+            t0=float(t0_phys_init),
+            t0_err=float(0.25 * dur_phys_init),
+            duration_hr=float(dur_phys_init * 24.0),
+            duration_err_hr=float(0.25 * dur_phys_init * 24.0),
+            depth_ppm=float(t_dep * 1e6),
+            depth_err_ppm=float(plc.oot_mad_ppm / np.sqrt(max(1, psr.in_transit_points))),
+            rp_rs=float(k_init),
+            rp_rs_err=float(0.5 * k_init),
+            impact_b=0.5,
+            impact_b_err=0.4,
+            reduced_chi2=1.0,
+            trap_depth_ppm=float(t_dep * 1e6),
+            trap_duration_hr=float(t_dur * 24.0),
+            ingress_ratio=float(t_ing),
+            flat_bottom_ratio=float(max(0.0, 1.0 - 2.0 * t_ing)),
+            shape_bic_diff=shape_bic_diff,
+            u1=u1,
+            u2=u2,
+        )
+
     p_tol = max(0.01 * p_init, 0.02)
 
     x0_phys = np.array([p_init, t0_phys_init, k_init, dur_phys_init, 0.3, 1.0])

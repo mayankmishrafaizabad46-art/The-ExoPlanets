@@ -28,7 +28,7 @@ def main() -> None:
     print(f"Loaded {len(curated_dl)} curated FITS records.")
 
     feat_cache = PROCESSED_DIR / "curated_features.csv"
-    if feat_cache.exists() and len(pd.read_csv(feat_cache)) >= len(curated_dl) * 0.9:
+    if feat_cache.exists() and len(pd.read_csv(feat_cache)) >= len(curated_dl) * 0.98:
         curated_feats = pd.read_csv(feat_cache)
         print(f"Using cached curated features: {len(curated_feats)} stars.")
     else:

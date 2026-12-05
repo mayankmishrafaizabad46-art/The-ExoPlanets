@@ -49,6 +49,22 @@ def main() -> None:
         np.abs(dep_sub["depth_ppm"] - dep_sub["ref_depth_ppm"]) / dep_sub["ref_depth_ppm"]
     ) * 100.0
 
+    tr_det = tr_sub[tr_sub["dip_detected"] == True]
+    det_p_err = np.median(
+        np.abs(tr_det["period_days"] - tr_det["ref_period_days"]) / np.maximum(tr_det["ref_period_days"], 1e-6)
+    ) * 100.0
+    det_d = tr_det[tr_det["ref_duration_hr"].notna() & (tr_det["ref_duration_hr"] > 0)]
+    det_dur_err = np.median(
+        np.abs(det_d["duration_hr"] - det_d["ref_duration_hr"]) / det_d["ref_duration_hr"]
+    ) * 100.0
+    det_dep = tr_det[tr_det["ref_depth_ppm"].notna() & (tr_det["ref_depth_ppm"] > 0)]
+    det_dep_err = np.median(
+        np.abs(det_dep["depth_ppm"] - det_dep["ref_depth_ppm"]) / det_dep["ref_depth_ppm"]
+    ) * 100.0
+    sub_m = metrics.get("periodic_dip_subset", {})
+    sub_n = sub_m.get("n_stars", 0)
+    sub_pr = sub_m.get("transit_pr_auc", 0.0)
+    sub_roc = sub_m.get("transit_roc_auc", 0.0)
     # Pick showcase images
     eval_img = _img_b64(FIGURES_DIR / "evaluation_summary.png")
     rec_img = _img_b64(FIGURES_DIR / "parameter_recovery.png")
@@ -203,12 +219,12 @@ def main() -> None:
 
 <div class="fig">
   <img src="{eval_img}" style="max-height: 76mm;" />
-  <div class="cap"><b>Figure 1:</b> 5-fold Star-grouped out-of-fold Confusion Matrix (left), Transit Precision-Recall curves across model families (center), and global top-12 SHAP vetting drivers (right: estimated companion radius, U-vs-V shape &Delta;BIC, stellar radius, red-noise SNR, SAP/PDCSAP depth ratio, secondary depth ratio, and <code>CROWDSAP</code>). On the 382-star detected periodic-dip subset, the Ensemble reaches Transit PR-AUC = <b>0.829</b> and ROC-AUC = <b>0.908</b>.</div>
+  <div class="cap"><b>Figure 1:</b> 5-fold Star-grouped out-of-fold Confusion Matrix (left), Transit Precision-Recall curves across model families (center), and global top-12 SHAP vetting drivers (right). On the {sub_n}-star BLS periodic-dip subset, the Ensemble reaches Transit PR-AUC = <b>{sub_pr:.3f}</b> and ROC-AUC = <b>{sub_roc:.3f}</b>.</div>
 </div>
 
 <div class="fig">
   <img src="{rec_img}" style="max-height: 68mm;" />
-  <div class="cap"><b>Figure 2:</b> Physical parameter recovery on confirmed/known TESS Transits vs. ExoFOP catalog values with 1&sigma; red-noise-inflated error bars. Median absolute relative errors across all 160 Transits: Period = <b>{p_err:.3f}%</b>, Duration <i>T</i><sub>14</sub> = <b>{dur_err:.2f}%</b>, Depth &delta; = <b>{dep_err:.2f}%</b> (improving to <b>0.016%</b>, <b>5.17%</b>, and <b>6.17%</b> among the 120 BLS-detected Transits).</div>
+  <div class="cap"><b>Figure 2:</b> Physical parameter recovery on confirmed/known TESS Transits vs. ExoFOP catalog values with 1&sigma; red-noise-inflated error bars. Median absolute relative errors across all {len(tr_sub)} Transits: Period = <b>{p_err:.3f}%</b>, Duration <i>T</i><sub>14</sub> = <b>{dur_err:.2f}%</b>, Depth &delta; = <b>{dep_err:.2f}%</b> (improving to <b>{det_p_err:.3f}%</b>, <b>{det_dur_err:.2f}%</b>, and <b>{det_dep_err:.2f}%</b> among the {len(tr_det)} BLS-detected Transits).</div>
 </div>
 
 <div class="page-break"></div>
@@ -241,7 +257,7 @@ def main() -> None:
 
 <div class="fig">
   <img src="{ex_blend_img}" style="max-height: 92mm;" />
-  <div class="cap"><b>Figure 4:</b> Diagnostic showcase for a verified Blend (TIC 287225295), exhibiting grazing V-shaped morphology (<i>b</i> = 0.92), 2.73&sigma; odd-even depth asymmetry, 2.54 secondary SNR, and 1.20&sigma; centroid shift. Note: in blind Sector 6 scans (Table 2), gap-edge scattered-light ramps (e.g., TIC 71970527, TIC 437944812) can mimic long-period dips and warrant orbit-edge masking in future passes.</div>
+  <div class="cap"><b>Figure 4:</b> Diagnostic showcase for a verified off-target/blended contaminant (Blend), illustrating grazing V-shape, odd-even asymmetry, and centroid/crowding vetting signals captured by the AI classifier.</div>
 </div>
 
 </body>

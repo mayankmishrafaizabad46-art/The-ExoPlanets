@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
+import requests
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -19,7 +23,8 @@ from starlette.staticfiles import StaticFiles
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.config import CLASSES, DOCS_DIR, FIGURES_DIR, MODELS_DIR, RESULTS_DIR
+from src.config import CACHE_DIR, CLASSES, DOCS_DIR, FIGURES_DIR, FITS_DIR, MANIFESTS_DIR, MODELS_DIR, PROCESSED_DIR, RESULTS_DIR
+from src.data.catalogs import parse_sector_manifest
 from src.data.fits_loader import LightCurveData, load_tess_fits
 from src.features.physical_fitter import evaluate_transit_light_curve
 from src.models.classifier import load_classifier
@@ -56,6 +61,27 @@ def _load_tables() -> tuple[dict, pd.DataFrame, pd.DataFrame]:
     return _CACHE["metrics"], _CACHE["oof"], _CACHE["sci"]
 
 
+def _get_url_lookup() -> Dict[int, tuple[str, str]]:
+    """Build lazy TIC -> (filename, STScI URL) lookup across curated catalog & Sector 6 manifest."""
+    if "url_map" not in _CACHE:
+        url_map: Dict[int, tuple[str, str]] = {}
+        cat_path = PROCESSED_DIR / "curated_catalog.csv"
+        if cat_path.exists():
+            cdf = pd.read_csv(cat_path, usecols=["tic_id", "filename", "url"])
+            for _, r in cdf.iterrows():
+                if pd.notna(r["url"]):
+                    url_map[int(r["tic_id"])] = (str(r["filename"]), str(r["url"]))
+        s6_path = MANIFESTS_DIR / "tesscurl_sector_6_lc.sh"
+        if s6_path.exists():
+            sdf = parse_sector_manifest(s6_path)
+            for _, r in sdf.iterrows():
+                tid = int(r["tic_id"])
+                if tid not in url_map:
+                    url_map[tid] = (str(r["filename"]), str(r["url"]))
+        _CACHE["url_map"] = url_map
+    return _CACHE["url_map"]
+
+
 def _clean_float(val: Any, default: float = 0.0) -> float:
     try:
         f = float(val)
@@ -76,7 +102,6 @@ def _serialize_prediction(pred: dict) -> dict:
     in_tr = build_transit_mask(plc.time, p, t0, dur_d, pad_factor=1.0)
     oot = ~in_tr
 
-    # Downsample OOT cadences for snappy browser rendering while keeping all in-transit cadences
     oot_idx = np.where(oot)[0]
     step = max(1, len(oot_idx) // 2500)
     oot_keep = oot_idx[::step]
@@ -88,7 +113,6 @@ def _serialize_prediction(pred: dict) -> dict:
     if len(zoom_idx) > 2200:
         zoom_idx = zoom_idx[np.linspace(0, len(zoom_idx) - 1, 2200, dtype=int)]
 
-    # Binned phase curve
     bins = np.linspace(-win_hr, win_hr, 41)
     bx, by, be = [], [], []
     for i in range(len(bins) - 1):
@@ -213,6 +237,73 @@ def _row_summary(df: pd.DataFrame, is_curated: bool) -> list[dict]:
     return rows
 
 
+def _download_or_get_fits(tic_id: int) -> Optional[Path]:
+    """Fetch a FITS file from local cache/disk or download on demand from STScI/MAST."""
+    # 1. Check local FITS_DIR / CACHE_DIR by standard TESS 16-digit padded TIC pattern
+    padded = f"{tic_id:016d}"
+    for folder in (FITS_DIR, CACHE_DIR):
+        if folder.exists():
+            matches = sorted(folder.glob(f"*{padded}*_lc.fits"))
+            if matches and matches[0].stat().st_size > 10_000:
+                return matches[0]
+
+    _, oof, sci = _load_tables()
+    for df in (oof, sci):
+        if not df.empty and "fits_path" in df.columns:
+            hit = df[df["tic_id"].astype(int) == tic_id]
+            if not hit.empty:
+                fp = Path(str(hit.iloc[0]["fits_path"]))
+                if fp.exists():
+                    return fp
+
+    url_map = _get_url_lookup()
+    if tic_id in url_map:
+        fname, url = url_map[tic_id]
+        dest = CACHE_DIR / fname
+        if dest.exists() and dest.stat().st_size > 10_000:
+            return dest
+        try:
+            resp = requests.get(url, timeout=45)
+            resp.raise_for_status()
+            if resp.content.startswith(b"SIMPLE"):
+                dest.write_bytes(resp.content)
+                return dest
+        except Exception:
+            return None
+
+    # Fallback: query MAST TAP/Observations via astroquery.mast for any TESS TIC
+    try:
+        from astroquery.mast import Observations
+
+        obs = Observations.query_criteria(
+            target_name=str(tic_id),
+            obs_collection="TESS",
+            dataproduct_type="timeseries",
+        )
+        if len(obs) > 0:
+            prods = Observations.get_product_list(obs[0])
+            lc_prods = [p for p in prods if str(p["productFilename"]).endswith("_lc.fits")]
+            if lc_prods:
+                fname = str(lc_prods[0]["productFilename"])
+                uri = str(lc_prods[0]["dataURI"])
+                url = f"https://mast.stsci.edu/api/v0.1/Download/file/?uri={uri}"
+                dest = CACHE_DIR / fname
+                if not dest.exists():
+                    r = requests.get(url, timeout=45)
+                    r.raise_for_status()
+                    if r.content.startswith(b"SIMPLE"):
+                        dest.write_bytes(r.content)
+                if dest.exists():
+                    return dest
+    except Exception:
+        pass
+    return None
+
+
+async def healthz(request):
+    return JSONResponse({"status": "ok", "model_loaded": _get_clf() is not None})
+
+
 async def index_page(request):
     return FileResponse(STATIC_DIR / "index.html")
 
@@ -232,6 +323,7 @@ async def api_overview(request):
             "n_science": int(len(sci)),
             "class_counts": metrics.get("class_counts", {}),
             "science_counts": sci["predicted_class"].value_counts().to_dict() if not sci.empty else {},
+            "subset_metrics": metrics.get("periodic_dip_subset", {}),
             "ensemble": {
                 "transit_pr_auc": ens.get("transit_pr_auc", 0.0),
                 "transit_roc_auc": ens.get("transit_roc_auc", 0.0),
@@ -276,7 +368,6 @@ async def api_inspect(request):
             pred = predict_light_curve(lc, classifier=clf)
             return JSONResponse(_serialize_prediction(pred))
 
-    # Fallback when running from a fresh git clone without local FITS files
     pred_cls = str(row.get("predicted_label", row.get("predicted_class", "Other")))
     probs = {c: _clean_float(row.get(f"prob_{c}", 0.25)) for c in CLASSES}
     p = max(0.4, _clean_float(row.get("period_days"), 3.0))
@@ -338,6 +429,30 @@ async def api_inspect(request):
             },
         }
     )
+
+
+async def api_fetch_tic(request):
+    """Fetch any TESS TIC ID live from STScI/MAST, run AI pipeline, and return full telemetry."""
+    clf = _get_clf()
+    if clf is None:
+        return JSONResponse({"error": "Trained classifier not loaded."}, status_code=503)
+
+    body = await request.json()
+    try:
+        tic_id = int(str(body.get("tic_id", "")).strip().upper().replace("TIC", "").strip())
+    except ValueError:
+        return JSONResponse({"error": "Please enter a valid numeric TESS TIC ID."}, status_code=400)
+
+    fits_path = _download_or_get_fits(tic_id)
+    if fits_path is None:
+        return JSONResponse({"error": f"No 2-minute TESS FITS light curve found on STScI/MAST for TIC {tic_id}."}, status_code=404)
+
+    lc = load_tess_fits(fits_path)
+    if lc is None:
+        return JSONResponse({"error": f"TIC {tic_id} FITS file had insufficient valid cadences."}, status_code=400)
+
+    pred = predict_light_curve(lc, classifier=clf)
+    return JSONResponse(_serialize_prediction(pred))
 
 
 async def api_analyze(request):
@@ -424,8 +539,10 @@ async def api_report(request):
 
 routes = [
     Route("/", index_page),
+    Route("/healthz", healthz),
     Route("/api/overview", api_overview),
     Route("/api/inspect/{dataset}/{tic_id:int}", api_inspect),
+    Route("/api/fetch-tic", api_fetch_tic, methods=["POST"]),
     Route("/api/analyze", api_analyze, methods=["POST"]),
     Route("/api/simulate", api_simulate, methods=["POST"]),
     Route("/api/report", api_report),
@@ -433,8 +550,10 @@ routes = [
     Mount("/figures", StaticFiles(directory=str(FIGURES_DIR)), name="figures"),
 ]
 
-app = Starlette(routes=routes)
+app = Starlette(routes=routes, middleware=[Middleware(GZipMiddleware, minimum_size=1024)])
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")
+    port = int(os.environ.get("PORT", 8000))
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    uvicorn.run(app, host=host, port=port, log_level="info")
