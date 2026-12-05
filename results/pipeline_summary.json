@@ -1,0 +1,150 @@
+{
+  "curated_n": 600,
+  "curated_classes": {
+    "Transit": 160,
+    "Other": 160,
+    "EB": 140,
+    "Blend": 140
+  },
+  "ensemble_metrics": {
+    "model": "Ensemble",
+    "transit_pr_auc": 0.7433249933918242,
+    "transit_roc_auc": 0.86734375,
+    "transit_fpr": 0.12045454545454545,
+    "macro_f1": 0.56956651875921,
+    "weighted_f1": 0.5738543529445953,
+    "per_class_pr_auc": {
+      "Transit": 0.7433249933918242,
+      "EB": 0.6164055866612148,
+      "Blend": 0.5282927439595095,
+      "Other": 0.6764418895598997
+    },
+    "confusion_matrix": [
+      [
+        96,
+        21,
+        12,
+        31
+      ],
+      [
+        21,
+        76,
+        29,
+        14
+      ],
+      [
+        16,
+        26,
+        58,
+        40
+      ],
+      [
+        16,
+        8,
+        19,
+        117
+      ]
+    ],
+    "classification_report": {
+      "Transit": {
+        "precision": 0.6442953020134228,
+        "recall": 0.6,
+        "f1-score": 0.6213592233009708,
+        "support": 160.0
+      },
+      "EB": {
+        "precision": 0.5801526717557252,
+        "recall": 0.5428571428571428,
+        "f1-score": 0.5608856088560885,
+        "support": 140.0
+      },
+      "Blend": {
+        "precision": 0.4915254237288136,
+        "recall": 0.4142857142857143,
+        "f1-score": 0.4496124031007752,
+        "support": 140.0
+      },
+      "Other": {
+        "precision": 0.5792079207920792,
+        "recall": 0.73125,
+        "f1-score": 0.6464088397790055,
+        "support": 160.0
+      },
+      "accuracy": 0.5783333333333334,
+      "macro avg": {
+        "precision": 0.5737953295725102,
+        "recall": 0.5720982142857143,
+        "f1-score": 0.56956651875921,
+        "support": 600.0
+      },
+      "weighted avg": {
+        "precision": 0.5763257483611929,
+        "recall": 0.5783333333333334,
+        "f1-score": 0.5738543529445953,
+        "support": 600.0
+      }
+    }
+  },
+  "top_shap_features": [
+    {
+      "feature": "estimated_rp_rjup",
+      "mean_abs_shap": 0.2416694313287735
+    },
+    {
+      "feature": "shape_bic_diff",
+      "mean_abs_shap": 0.23205457627773285
+    },
+    {
+      "feature": "stellar_radius",
+      "mean_abs_shap": 0.20892390608787537
+    },
+    {
+      "feature": "red_noise_snr",
+      "mean_abs_shap": 0.18723487854003906
+    },
+    {
+      "feature": "confidence_score",
+      "mean_abs_shap": 0.18409501016139984
+    },
+    {
+      "feature": "teff",
+      "mean_abs_shap": 0.13579703867435455
+    },
+    {
+      "feature": "sap_vs_pdc_depth_ratio",
+      "mean_abs_shap": 0.11451662331819534
+    },
+    {
+      "feature": "secondary_depth_ratio",
+      "mean_abs_shap": 0.11277543753385544
+    },
+    {
+      "feature": "trap_duration_hr",
+      "mean_abs_shap": 0.11216706782579422
+    },
+    {
+      "feature": "crowdsap",
+      "mean_abs_shap": 0.10958966612815857
+    },
+    {
+      "feature": "ls_to_bls_ratio",
+      "mean_abs_shap": 0.10755116492509842
+    },
+    {
+      "feature": "rms_before_after_ratio",
+      "mean_abs_shap": 0.10669886320829391
+    },
+    {
+      "feature": "transit_symmetry_ratio",
+      "mean_abs_shap": 0.1027410626411438
+    },
+    {
+      "feature": "centroid_shift_y_sigma",
+      "mean_abs_shap": 0.09528440982103348
+    },
+    {
+      "feature": "in_transit_kurtosis",
+      "mean_abs_shap": 0.09186051040887833
+    }
+  ]
+}

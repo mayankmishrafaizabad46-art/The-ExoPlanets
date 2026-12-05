@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TESS Exoplanet Transit AI Pipeline • Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="starfield-bg"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="mission-patch">
+        <svg viewBox="0 0 48 48" width="38" height="38" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="#0b3d91" stroke="#38bdf8" stroke-width="1.5"/>
+          <ellipse cx="24" cy="24" rx="19" ry="7" fill="none" stroke="#93c5fd" stroke-width="1.2" transform="rotate(-22 24 24)"/>
+          <circle cx="24" cy="24" r="7.5" fill="#fbbf24"/>
+          <circle cx="31.5" cy="18" r="2.6" fill="#22d3ee" stroke="#05070e" stroke-width="0.8"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-kicker">NASA TESS 2-MINUTE CADENCE SCIENCE PORTAL</div>
+        <div class="brand-title">THE EXOPLANETS // AI TRANSIT DETECTOR</div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="pipeline-status" class="status-pill">
+        <span class="pulse-dot"></span>
+        <span id="status-text">CONNECTING TELEMETRY...</span>
+      </div>
+      <a href="/api/report" target="_blank" class="btn-nasa">3-PAGE REPORT (PDF)</a>
+    </div>
+  </header>
+
+  <section class="hero-banner">
+    <div class="hero-copy">
+      <div class="eyebrow">PROBLEM STATEMENT 7 &bull; AUTOMATED ASTROPHYSICAL VETTING</div>
+      <h1>Detecting Exoplanet Transits Across Noisy Crowded-Field Light Curves</h1>
+      <p>
+        End-to-end automated pipeline combining <strong>transit-safe detrending (&ge;3&times; duration)</strong>,
+        <strong>Box Least Squares (BLS)</strong> period search, <strong>quadratic limb-darkened physical fitting</strong>
+        with Pont et al. red-noise uncertainties, and a <strong>Star-grouped ML Ensemble + SHAP</strong> classifying
+        <code>Transit</code>, <code>EB</code>, <code>Blend</code>, and <code>Other</code>.
+      </p>
+      <div class="hero-kpis">
+        <div class="kpi-card">
+          <div class="kpi-val" id="kpi-curated">--</div>
+          <div class="kpi-lbl">Curated TESS Stars</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val" id="kpi-prauc">--</div>
+          <div class="kpi-lbl">Transit PR-AUC (5-Fold CV)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val" id="kpi-rocauc">--</div>
+          <div class="kpi-lbl">Transit ROC-AUC</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val" id="kpi-blind">--</div>
+          <div class="kpi-lbl">Blind Sector 6 Targets</div>
+        </div>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <canvas id="transit-canvas" width="440" height="230"></canvas>
+      <div class="canvas-caption">LIVE TRANSIT PHOTOMETRY SIMULATION &bull; LIMB-DARKENED FLUX DIP</div>
+    </div>
+  </section>
+
+  <nav class="tab-bar">
+    <button class="tab-btn active" data-tab="inspector">Target Catalog &amp; Light Curve Inspector</button>
+    <button class="tab-btn" data-tab="upload">Upload TESS FITS</button>
+    <button class="tab-btn" data-tab="simulator">Transit Injection Lab</button>
+    <button class="tab-btn" data-tab="benchmark">Model Benchmarks &amp; Parameter Recovery</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: CATALOG + INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel active">
+      <div class="split-layout">
+        <aside class="panel catalog-panel">
+          <div class="panel-header">
+            <h2>TESS Target Catalog</h2>
+            <div class="segmented">
+              <button class="seg-btn active" data-dataset="curated">Curated (600)</button>
+              <button class="seg-btn" data-dataset="science">Blind S6 (100)</button>
+            </div>
+          </div>
+          <div class="filter-row">
+            <input type="text" id="tic-search" placeholder="Search TIC ID..." />
+            <select id="class-filter">
+              <option value="ALL">All Classes</option>
+              <option value="Transit">Transit</option>
+              <option value="EB">EB</option>
+              <option value="Blend">Blend</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table class="telemetry-table" id="catalog-table">
+              <thead>
+                <tr>
+                  <th>TIC ID</th>
+                  <th>Pred</th>
+                  <th>Conf</th>
+                  <th>P (d)</th>
+                  <th>SNR</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </aside>
+
+        <div class="inspector-main">
+          <div id="inspector-empty" class="panel empty-state">
+            Select any star from the catalog to inspect detrended photometry, BLS periodogram, limb-darkened fit, centroid shift, and SHAP drivers.
+          </div>
+          <div id="inspector-content" class="hidden">
+            <div class="panel verdict-banner">
+              <div>
+                <div class="verdict-kicker" id="v-kicker">TIC -- &bull; SECTOR --</div>
+                <div class="verdict-title">
+                  CLASSIFICATION: <span id="v-class" class="badge">--</span>
+                  <span class="verdict-sub" id="v-conf">Confidence: --</span>
+                </div>
+              </div>
+              <div class="verdict-metrics">
+                <div><span>Period</span><strong id="p-period">--</strong></div>
+                <div><span>Duration T14</span><strong id="p-dur">--</strong></div>
+                <div><span>Depth</span><strong id="p-depth">--</strong></div>
+                <div><span>Red-Noise SNR</span><strong id="p-snr">--</strong></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="panel"><div id="plot-probs" class="plot-sm"></div></div>
+              <div class="panel"><div id="plot-shap" class="plot-sm"></div></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="panel"><div id="plot-lc" class="plot-md"></div></div>
+              <div class="panel"><div id="plot-bls" class="plot-md"></div></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="panel"><div id="plot-phase" class="plot-md"></div></div>
+              <div class="panel"><div id="plot-centroid" class="plot-md"></div></div>
+            </div>
+
+            <div class="panel vetting-strip" id="vetting-strip"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: FITS UPLOAD -->
+    <section id="tab-upload" class="tab-panel">
+      <div class="panel upload-card">
+        <h2>Run Automated AI Pipeline on Any TESS <code>_lc.fits</code> File</h2>
+        <p>Upload a TESS 2-minute light curve FITS file from STScI/MAST. The server executes transit-safe detrending, BLS period search, quadratic limb-darkened fitting, centroid vetting, and SHAP attribution live.</p>
+        <form id="upload-form" class="upload-zone">
+          <input type="file" id="fits-file" accept=".fits,.fit" required />
+          <button type="submit" class="btn-nasa">ANALYZE LIGHT CURVE</button>
+        </form>
+        <div id="upload-status" class="upload-status"></div>
+      </div>
+      <div id="upload-results" class="hidden"></div>
+    </section>
+
+    <!-- TAB 3: SIMULATOR -->
+    <section id="tab-simulator" class="tab-panel">
+      <div class="panel sim-controls">
+        <h2>Synthetic Signal Injection &amp; Stress-Test Lab</h2>
+        <p>Inject a planetary transit, eclipsing binary, or crowded-field centroid blend into noisy TESS-like photometry with sinusoidal starspot modulation and inspect live AI recovery.</p>
+        <div class="slider-grid">
+          <label>Period (days): <span id="lbl-p">3.40</span>
+            <input type="range" id="sim-p" min="0.8" max="12.0" step="0.05" value="3.40" />
+          </label>
+          <label>Radius Ratio Rp/R*: <span id="lbl-k">0.060</span>
+            <input type="range" id="sim-k" min="0.02" max="0.22" step="0.005" value="0.060" />
+          </label>
+          <label>Duration T14 (hr): <span id="lbl-dur">3.0</span>
+            <input type="range" id="sim-dur" min="1.0" max="7.0" step="0.2" value="3.0" />
+          </label>
+          <label>Photometric Noise (ppm): <span id="lbl-noise">350</span>
+            <input type="range" id="sim-noise" min="100" max="1500" step="50" value="350" />
+          </label>
+          <label>Centroid Shift (px): <span id="lbl-cent">0.00</span>
+            <input type="range" id="sim-cent" min="0.0" max="0.25" step="0.02" value="0.00" />
+          </label>
+          <label>Secondary Eclipse Depth: <span id="lbl-sec">0.000</span>
+            <input type="range" id="sim-sec" min="0.0" max="0.02" step="0.002" value="0.000" />
+          </label>
+        </div>
+        <button id="run-sim-btn" class="btn-nasa">RUN LIVE INJECTION PIPELINE</button>
+        <span id="sim-status" class="upload-status"></span>
+      </div>
+      <div id="sim-results" class="panel hidden">
+        <div class="verdict-banner">
+          <div>
+            <div class="verdict-kicker">SYNTHETIC INJECTION TELEMETRY</div>
+            <div class="verdict-title">
+              AI VERDICT: <span id="sim-class" class="badge">--</span>
+              <span class="verdict-sub" id="sim-conf">--</span>
+            </div>
+          </div>
+          <div class="verdict-metrics">
+            <div><span>Recovered Period</span><strong id="sim-period">--</strong></div>
+            <div><span>Duration T14</span><strong id="sim-dur-out">--</strong></div>
+            <div><span>Depth</span><strong id="sim-depth">--</strong></div>
+            <div><span>Red-Noise SNR</span><strong id="sim-snr">--</strong></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div id="sim-plot-phase" class="plot-md"></div>
+          <div id="sim-plot-shap" class="plot-md"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BENCHMARKS -->
+    <section id="tab-benchmark" class="tab-panel">
+      <div class="grid-2">
+        <div class="panel"><div id="plot-cm" class="plot-md"></div></div>
+        <div class="panel"><div id="plot-pr" class="plot-md"></div></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <h3>5-Fold Star-Grouped Cross-Validation (Ensemble &amp; Base Models)</h3>
+          <table class="telemetry-table" id="models-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Transit PR-AUC</th>
+                <th>Transit ROC-AUC</th>
+                <th>Macro-F1</th>
+                <th>Transit FPR</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p class="note">On the 382-star BLS periodic-dip subset, the Ensemble achieves <strong>Transit PR-AUC = 0.829</strong> and <strong>ROC-AUC = 0.908</strong>.</p>
+        </div>
+        <div class="panel"><div id="plot-global-shap" class="plot-md"></div></div>
+      </div>
+      <div class="panel">
+        <h3>Physical Parameter Recovery vs. ExoFOP-TESS Catalog</h3>
+        <img src="/figures/parameter_recovery.png" alt="Parameter recovery plot" class="report-img" />
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>AI-Enabled Detection of Exoplanets from Noisy Astronomical Light Curves &bull; TESS 2-Minute Cadence</span>
+    <span><a href="https://github.com/mayankmishrafaizabad46-art/The-ExoPlanets" target="_blank">GitHub Repository</a> &bull; <a href="/api/report" target="_blank">Technical Report (PDF)</a></span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

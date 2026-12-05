@@ -1,0 +1,9 @@
+[project]
+name = "exoplanet-transit-detector"
+version = "1.0.0"
+description = "AI-enabled Detection and Classification of Exoplanet Transits from Noisy TESS Light Curves"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
