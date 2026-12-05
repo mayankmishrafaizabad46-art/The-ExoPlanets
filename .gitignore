@@ -1,0 +1,22 @@
+﻿# Python & virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Large astronomical data & local caches
+data/raw/
+data/cache/
+*.fits
+*.fit
+*.h5
+*.hdf5
+
+# OS & IDE metadata
+.DS_Store
+Thumbs.db
+.vscode/
